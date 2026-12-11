@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>とめどこ 駐輪場マップ</title>
+<meta name="description" content="自転車・原付・バイクの駐輪場を、料金と台数で探せる投稿型マップ">
+<meta name="theme-color" content="#0f6b5c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">P</span><b>とめどこ</b><small>駐輪場マップ 試作版</small></div>
+  <nav class="chips" id="chips" aria-label="車種で絞り込み"></nav>
+</header>
+
+<main id="map" aria-label="地図"></main>
+
+<div class="fabs">
+  <button class="fab" id="btnLocate" title="現在地">◎</button>
+  <button class="fab" id="btnList" title="近くの一覧">≡</button>
+  <button class="fab" id="btnOsm" title="OpenStreetMapのデータを読み込む">OSM</button>
+  <button class="fab main" id="btnAdd">＋ 投稿</button>
+</div>
+
+<div class="crosshair" id="crosshair" hidden>
+  <div class="pin"></div>
+  <div class="cbar">
+    <span>地図を動かして、十字を駐輪場の入口に合わせてください</span>
+    <button id="btnCrossCancel" class="ghost">やめる</button>
+    <button id="btnCrossOk" class="primary">ここに決める</button>
+  </div>
+</div>
+
+<section class="sheet" id="sheet" hidden aria-live="polite">
+  <button class="grab" id="sheetClose" aria-label="閉じる"></button>
+  <div id="sheetBody"></div>
+</section>
+
+<div class="toast" id="toast" role="status"></div>
+
+<template id="tplForm">
+  <form id="postForm" class="form">
+    <h2>駐輪場を投稿</h2>
+    <label>名前 <span class="req">必須</span><input name="name" required maxlength="60" placeholder="例: ○○駅 東口 駐輪場"></label>
+    <fieldset>
+      <legend>停められる車種と料金</legend>
+      <p class="hint">分かるものだけでOKです。台数は「約」で構いません。</p>
+      <div id="vehRows"></div>
+    </fieldset>
+    <label>営業時間<input name="hours" maxlength="40" placeholder="例: 24時間 / 6:00〜24:00"></label>
+    <label>メモ<textarea name="note" rows="2" maxlength="200" placeholder="例: 入口は南側。屋根あり。"></textarea></label>
+    <label>料金看板の写真<input name="photo" type="file" accept="image/*"></label>
+    <p class="hint">位置: <span id="formPos"></span></p>
+    <p class="hint">試作版のため、投稿と確認はこの端末の中だけに保存され、ほかの人にはまだ見えません。</p>
+    <div class="row end">
+      <button type="button" class="ghost" id="formCancel">やめる</button>
+      <button type="submit" class="primary">投稿する</button>
+    </div>
+  </form>
+</template>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="sample-data.js"></script>
+<script src="store.js"></script>
+<script src="osm.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
