@@ -3,7 +3,7 @@
 // この Store の中身をサーバー(Supabase / Firebase など)の呼び出しに差し替える。
 // 画面側(app.js)は Store の関数しか使わないので、差し替えても画面は変えなくてよい。
 (function () {
-  const K = { posts: 'tm.posts.v1', votes: 'tm.votes.v1', reports: 'tm.reports.v1' };
+  const K = { posts: 'tm.posts.v1', votes: 'tm.votes.v1', reports: 'tm.reports.v1', favs: 'tm.favs.v1' };
 
   function load(key, def) {
     try { const v = JSON.parse(localStorage.getItem(key)); return v ?? def; } catch { return def; }
@@ -62,6 +62,18 @@
       r.push({ id, reason, at: new Date().toISOString() });
       save(K.reports, r);
       return { ok: true };
+    },
+
+    // お気に入り。OSMの場所は毎回読み込み直すので、名前・位置・料金の控えも一緒に保存する。
+    favorites() { return load(K.favs, []); },
+    toggleFav(spot) {
+      const f = load(K.favs, []);
+      const i = f.findIndex(x => x.id === spot.id);
+      if (i >= 0) { f.splice(i, 1); save(K.favs, f); return false; }
+      const { myVote, check, photo, ...snap } = spot;
+      f.push({ id: spot.id, at: today(), snap });
+      save(K.favs, f);
+      return true;
     },
 
     today,
