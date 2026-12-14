@@ -17,11 +17,9 @@
 <header class="top">
   <div class="bar">
     <span class="logo" aria-hidden="true">P</span>
-    <nav class="seg" id="vehSeg" aria-label="車種"></nav>
-  </div>
-  <div class="bar">
-    <span class="lbl">停める時間</span>
-    <nav class="chips" id="durChips" aria-label="停める時間"></nav>
+    <button class="cond" id="btnCond" aria-label="車種と停める時間を変える">
+      <span class="cv" id="condV"></span><span class="cd" id="condD"></span><span class="chg">変更</span>
+    </button>
   </div>
 </header>
 
@@ -29,14 +27,12 @@
 
 <div class="fabs">
   <button class="fab" id="btnLocate" title="現在地" aria-label="現在地">◎</button>
-  <button class="fab" id="btnOsm" title="OpenStreetMapのデータを読み込む">OSM</button>
   <button class="fab main" id="btnAdd">＋ 投稿</button>
 </div>
 
 <div class="sumbar" id="sumbar">
   <div class="sumt"><span id="sumTop"></span><b id="sumMin"></b></div>
-  <button class="primary" id="btnCompare">安い順に比べる</button>
-  <button class="ghost favbtn" id="btnFavs" aria-label="お気に入り">★</button>
+  <button class="primary" id="btnCompare">比べる</button>
 </div>
 
 <div class="crosshair" id="crosshair" hidden>

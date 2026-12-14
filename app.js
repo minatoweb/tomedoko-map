@@ -39,7 +39,7 @@
     if (m >= 60 && m % 60 === 0) return `${m / 60}時間`;
     return `${m}分`;
   }
-  const durLabel = d => (C.durations.find(x => x.min === d) || { label: fmtMin(d) }).label;
+  const durLabel = d => (C.durations.find(x => x.min === d) || { label: fmtMin(d) + '以内' }).label;
   const yen = n => n === 0 ? '無料' : `¥${n.toLocaleString()}`;
   const isFree = p => p.yen === 0 && (p.max === 0 || p.max == null);
 
@@ -100,14 +100,10 @@
   const dist = s => map.distance(map.getCenter(), [s.lat, s.lng]);
   const fmtDist = d => d < 1000 ? `${Math.round(d)}m` : `${(d / 1000).toFixed(1)}km`;
 
-  // ---------- 上のボタン ----------
+  // ---------- 上の「条件」ボタン(車種と停める時間を1つにまとめる) ----------
   function renderBars() {
-    $('#vehSeg').innerHTML = VEH.map(v =>
-      `<button class="sg${v.key === veh ? ' on' : ''}" data-k="${v.key}" aria-pressed="${v.key === veh}">${esc(v.short)}</button>`).join('');
-    const ds = C.durations.some(x => x.min === dur) ? C.durations : [...C.durations, { min: dur, label: fmtMin(dur) }];
-    $('#durChips').innerHTML = ds.map(d =>
-      `<button class="chip${d.min === dur ? ' on' : ''}" data-d="${d.min}" aria-pressed="${d.min === dur}">${esc(d.label)}</button>`).join('');
-    $('#durChips .on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    $('#condV').textContent = VEH.find(v => v.key === veh).short;
+    $('#condD').textContent = durLabel(dur);
   }
   function setVeh(k) { veh = k; setPref('tm.filter', k); }
   function setDur(d) { dur = d; setPref('tm.dur', String(d)); }
@@ -121,6 +117,9 @@
   function iconFor(s) {
     const p = s.vehicles[veh], st = status(s);
     const cheap = s._c != null && s._c === cheapMin && status(s) !== 'ng';
+    // 料金が分からない場所は小さな点にして、料金の分かるピンを目立たせる(選んだときだけ大きく出す)
+    if (s._c == null && s.id !== selId)
+      return L.divIcon({ className: 'mkw', iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="pt st-${st}">${favIds.has(s.id) ? '<s>★</s>' : ''}</div>` });
     const cls = ['mk', 'st-' + st, cheap && 'cheap', s.id === selId && 'sel', s._c == null && 'unk'].filter(Boolean).join(' ');
     return L.divIcon({ className: 'mkw', iconSize: null, iconAnchor: [0, 0],
       html: `<div class="${cls}">${cheap ? '<u>最安</u>' : ''}${favIds.has(s.id) ? '<s>★</s>' : ''}<b>${esc(s._c == null ? '¥?' : yen(s._c))}</b><i>${p.cap != null ? esc(p.cap) + '台' : '台数?'}</i></div>` });
@@ -178,7 +177,7 @@
     const src = s.source === 'osm' ? '<span class="tag osm">OSMより</span>' : s.sample ? '<span class="tag smp">サンプル(架空)</span>' : s.source === 'user' ? '<span class="tag usr">あなたの投稿</span>' : '';
     const p = s.vehicles[veh], vl = VEH.find(v => v.key === veh).label, my = cost(p, dur);
     const pbox = p
-      ? `<div class="pbox"><span>${esc(vl)}を${esc(durLabel(dur))}停めると</span><b>${my == null ? '料金不明' : esc(yen(my))}</b><small>${esc(priceRule(p))}${my != null && my > 0 ? '(目安)' : ''}</small></div>`
+      ? `<div class="pbox"><span>${esc(vl)}を${esc(durLabel(dur))}で停めると</span><b>${my == null ? '料金不明' : esc(yen(my))}</b><small>${esc(priceRule(p))}${my != null && my > 0 ? '(時間いっぱい停めた場合の目安)' : ''}</small></div>`
       : `<div class="pbox none"><span>${esc(vl)}は停められません</span></div>`;
     const rows = vehiclesOf(s).map(v => {
       const q = s.vehicles[v.key], cc = cost(q, dur);
@@ -209,8 +208,10 @@
       </div>
       <div class="row links">
         <a class="ghost btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}">ここまでの道順</a>
-        ${s.osmUrl ? `<a class="ghost btn" target="_blank" rel="noopener" href="${esc(s.osmUrl)}">OSMで見る</a>` : ''}
-        <button class="ghost" data-act="report">不適切な投稿を通報</button>
+        <details class="more"><summary class="ghost btn">その他</summary><div class="menu">
+          ${s.osmUrl ? `<a target="_blank" rel="noopener" href="${esc(s.osmUrl)}">OpenStreetMapで見る</a>` : ''}
+          <button data-act="report">不適切な投稿を通報</button>
+        </div></details>
       </div>
       ${s.source === 'osm' ? '<p class="hint">データ: © OpenStreetMap contributors(ODbL)</p>' : ''}`);
 
@@ -248,7 +249,7 @@
     } else {
       const vis = allSpots().filter(visible);
       pool = inView(vis);
-      note = `表示中の範囲 ${pool.length}件 ・ ${vl}で${durLabel(dur)}停めた場合`;
+      note = `表示中の範囲 ${pool.length}件 ・ ${vl}を${durLabel(dur)}で停めた場合`;
       if (!pool.length) { pool = vis.sort((a, b) => dist(a) - dist(b)).slice(0, 20); note = `表示範囲に無いので、近い${pool.length}件 ・ ${vl}で${durLabel(dur)}`; }
     }
     const items = pool.map(s => ({ s, d: dist(s), c: cost(s.vehicles?.[veh], dur), ng: status(s) === 'ng' }));
@@ -277,23 +278,25 @@
     });
   }
 
-  // ---------- 最初の質問 ----------
-  function openSetup() {
-    let v = veh, d = dur;
+  // ---------- 条件(車種と停める時間)を選ぶ画面。初回は自動で開く ----------
+  function openCond(first) {
+    let v = veh, i = Math.max(0, C.durations.findIndex(x => x.min === dur));
+    const D = C.durations, last = D.length - 1;
     openSheet(`
-      <h2>何で、どのくらい停めますか?</h2>
-      <p class="hint">選んだ時間で、駐輪場ごとの料金を比べて表示します。あとで画面の上からいつでも変えられます。</p>
-      <p class="k2">車種</p><div class="opts" id="suV">${VEH.map(x => `<button class="opt${x.key === v ? ' on' : ''}" data-k="${x.key}">${esc(x.label)}</button>`).join('')}</div>
-      <p class="k2">停める時間</p><div class="opts" id="suD">${C.durations.map(x => `<button class="opt${x.min === d ? ' on' : ''}" data-d="${x.min}">${esc(x.label)}</button>`).join('')}</div>
-      <button class="primary wide" id="suGo">この条件で地図を見る</button>
-      <p class="legend"><span class="lg ok"></span>確認済み <span class="lg stale"></span>確認が古い <span class="lg new"></span>未確認 <span class="lg cheap"></span>この範囲で最安</p>`);
-    const pick = (box, attr, set) => $(box).onclick = e => {
-      const b = e.target.closest('.opt'); if (!b) return;
-      $(box).querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === b)); set(b.dataset[attr]);
+      <h2>${first ? '何で、どのくらい停めますか?' : '条件を変える'}</h2>
+      ${first ? '<p class="hint">選んだ時間で、駐輪場ごとの料金を比べて表示します。あとで画面の上からいつでも変えられます。</p>' : ''}
+      <p class="k2">車種</p><div class="seg2" id="suV">${VEH.map(x => `<button class="sg${x.key === v ? ' on' : ''}" data-k="${x.key}" aria-pressed="${x.key === v}">${esc(x.short)}</button>`).join('')}</div>
+      <p class="k2">停める時間 <b class="durout" id="suOut">${esc(D[i].label)}</b></p>
+      <input type="range" class="range" id="suR" min="0" max="${last}" step="1" value="${i}" aria-label="停める時間" aria-valuetext="${esc(D[i].label)}">
+      <div class="ticks"><span>${esc(D[0].label.replace('以内', ''))}</span><span>${esc(D[last].label.replace('以内', ''))}</span></div>
+      <button class="primary wide" id="suGo">この条件で見る</button>
+      ${first ? '<p class="legend"><span class="lg ok"></span>確認済み <span class="lg stale"></span>確認が古い <span class="lg new"></span>未確認 <span class="lg cheap"></span>この範囲で最安 <span class="pt st-new lgpt"></span>料金不明</p>' : ''}`);
+    $('#suV').onclick = e => {
+      const b = e.target.closest('.sg'); if (!b) return; v = b.dataset.k;
+      $('#suV').querySelectorAll('.sg').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
     };
-    pick('#suV', 'k', k => { v = k; });
-    pick('#suD', 'd', x => { d = Number(x); });
-    $('#suGo').onclick = () => { setVeh(v); setDur(d); setPref('tm.seen', '1'); renderBars(); render(); closeSheet(); };
+    $('#suR').oninput = e => { i = Number(e.target.value); $('#suOut').textContent = D[i].label; e.target.setAttribute('aria-valuetext', D[i].label); };
+    $('#suGo').onclick = () => { setVeh(v); setDur(D[i].min); setPref('tm.seen', '1'); renderBars(); render(); closeSheet(); };
   }
 
   // ---------- 投稿 ----------
@@ -356,37 +359,40 @@
   }
 
   // ---------- ボタン ----------
-  function afterChange() {
-    renderBars(); render();
-    if ($('#sheet').hidden) return;
-    if ($('.tabs')) openList(); else if (selId) openDetail(selId);
-  }
-  $('#vehSeg').onclick = e => { const b = e.target.closest('.sg'); if (b) { setVeh(b.dataset.k); afterChange(); } };
-  $('#durChips').onclick = e => { const b = e.target.closest('.chip'); if (b) { setDur(Number(b.dataset.d)); afterChange(); } };
+  $('#btnCond').onclick = () => openCond(false);
   $('#btnAdd').onclick = startPost;
   $('#btnCompare').onclick = () => openList('price');
-  $('#btnFavs').onclick = () => openList('fav');
   $('#btnLocate').onclick = () => {
     if (!navigator.geolocation) { toast('この端末では現在地を使えません'); return; }
     navigator.geolocation.getCurrentPosition(
       p => map.setView([p.coords.latitude, p.coords.longitude], 16),
       () => toast('現在地を取得できませんでした'), { enableHighAccuracy: true, timeout: 8000 });
   };
-  $('#btnOsm').onclick = async () => {
-    if (map.getZoom() < C.osmMinZoom) { toast('もう少し地図を拡大してから押してください'); return; }
-    const b = $('#btnOsm'); b.disabled = true; b.textContent = '…';
-    try {
-      const got = await OSM.load(map.getBounds());
-      const ids = new Set(osmSpots.map(s => s.id));
-      osmSpots.push(...got.filter(s => !ids.has(s.id)));
-      render(); toast(`OSMから ${got.length}件 読み込みました(料金・台数は未登録が多いです)`);
-    } catch (err) { toast('OSMを読み込めませんでした'); }
-    finally { b.disabled = false; b.textContent = 'OSM'; }
-  };
+
+  // ---------- OSMの自動読み込み ----------
+  // ボタンを置かず、ある程度拡大したら表示範囲の分を自動で読み込む。一度読んだ範囲は読み直さない。
+  const osmDone = []; let osmTimer = null, osmBusy = false, osmFailed = false;
+  map.on('moveend', () => {
+    clearTimeout(osmTimer);
+    if (map.getZoom() < C.osmMinZoom || osmBusy) return;
+    osmTimer = setTimeout(async () => {
+      const b = map.getBounds();
+      if (osmDone.some(d => d.contains(b))) return;
+      const area = b.pad(0.4); osmBusy = true;
+      try {
+        const got = await OSM.load(area);
+        osmDone.push(area);
+        const ids = new Set(osmSpots.map(s => s.id));
+        const add = got.filter(s => !ids.has(s.id));
+        if (add.length) { osmSpots.push(...add); render(); }
+      } catch { if (!osmFailed) { osmFailed = true; toast('OpenStreetMapのデータを読み込めませんでした'); } }
+      finally { osmBusy = false; }
+    }, 700);
+  });
 
   async function reload() { spots = await Store.listSpots(); render(); }
   renderBars();
-  reload().then(() => { if (!pref('tm.seen')) openSetup(); });
+  reload().then(() => { if (!pref('tm.seen')) openCond(true); map.fire('moveend'); });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

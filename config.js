@@ -11,15 +11,16 @@ window.APP_CONFIG = {
     { key: 'car',        label: '車',              short: '車' },
   ],
 
-  // 「停める時間」の選択肢(分)。料金はこの時間で計算して比べる。
+  // 「停める時間」の選択肢(分)。「〜以内」の上限いっぱい停めた場合の料金で比べる。
   durations: [
-    { min: 60, label: '1時間' },
-    { min: 120, label: '2時間' },
-    { min: 180, label: '3時間' },
-    { min: 360, label: '6時間' },
-    { min: 720, label: '12時間' },
-    { min: 1440, label: '1日' },
-    { min: 2880, label: '2日' },
+    { min: 30, label: '30分以内' },
+    { min: 60, label: '1時間以内' },
+    { min: 120, label: '2時間以内' },
+    { min: 180, label: '3時間以内' },
+    { min: 360, label: '6時間以内' },
+    { min: 720, label: '12時間以内' },
+    { min: 1440, label: '1日以内' },
+    { min: 2880, label: '2日以内' },
   ],
   defaultDuration: 180,
 
@@ -32,7 +33,7 @@ window.APP_CONFIG = {
   // 「違っていた・閉鎖」がこの数を超え、かつ「正しい」より多いと警告表示
   ngWarn: 2,
 
-  // OSMの読み込み先(Overpass API)。ズームがこれ未満のときは読み込まない
+  // OSMの読み込み先(Overpass API)。ズームがこれ以上になったら表示範囲を自動で読み込む
   overpassUrl: 'https://overpass-api.de/api/interpreter',
-  osmMinZoom: 14,
+  osmMinZoom: 15,
 };
