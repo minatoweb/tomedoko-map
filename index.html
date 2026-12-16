@@ -4,36 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>とめどこ 駐輪場マップ</title>
-<meta name="description" content="自転車・原付・バイクの駐輪場を、停める時間の料金と台数で比べて探せる投稿型マップ">
-<meta name="theme-color" content="#0f6b5c">
+<meta name="description" content="近くて安い駐輪場を、停める時間の料金と台数ですばやく探せる投稿型マップ">
+<meta name="color-scheme" content="light only">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
 <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <div class="bar">
-    <span class="logo" aria-hidden="true">P</span>
-    <button class="cond" id="btnCond" aria-label="車種と停める時間を変える">
-      <span class="cv" id="condV"></span><span class="cd" id="condD"></span><span class="chg">変更</span>
-    </button>
-  </div>
-</header>
-
 <main id="map" aria-label="地図"></main>
 
+<header class="top">
+  <button class="cond" id="btnCond" aria-label="車種と停める時間を変える">
+    <span class="logo" aria-hidden="true">P</span>
+    <span class="cv" id="condV"></span><span class="sep" aria-hidden="true">・</span><span class="cd" id="condD"></span>
+    <span class="chg">変更</span>
+  </button>
+</header>
+
 <div class="fabs">
-  <button class="fab" id="btnLocate" title="現在地" aria-label="現在地">◎</button>
-  <button class="fab main" id="btnAdd">＋ 投稿</button>
+  <button class="fab" id="btnAdd" aria-label="駐輪場を投稿">＋</button>
+  <button class="fab" id="btnLocate" aria-label="現在地に移動"><span class="locico"></span></button>
 </div>
 
-<div class="sumbar" id="sumbar">
-  <div class="sumt"><span id="sumTop"></span><b id="sumMin"></b></div>
-  <button class="primary" id="btnCompare">比べる</button>
-</div>
+<section class="cards" id="cards" aria-label="近くて安い駐輪場">
+  <div class="chead"><span id="cTitle"></span><button class="link" id="btnList">一覧</button></div>
+  <div class="ctrack" id="cTrack"></div>
+</section>
 
 <div class="crosshair" id="crosshair" hidden>
   <div class="pin"></div>
@@ -73,6 +74,8 @@
 </template>
 
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/maplibre/maplibre-gl.js"></script>
+<script src="vendor/maplibre/leaflet-maplibre-gl.js"></script>
 <script src="vendor/markercluster/leaflet.markercluster.js"></script>
 <script src="config.js"></script>
 <script src="sample-data.js"></script>

@@ -10,24 +10,56 @@
   let veh = pref('tm.filter');
   if (!VEH.some(v => v.key === veh)) veh = VEH[0].key;
   let dur = Number(pref('tm.dur')) || C.defaultDuration;
-  let spots = [], osmSpots = [], favIds = new Set(), selId = null, posting = null, listMode = 'price';
+  if (!C.durations.some(d => d.min === dur)) dur = C.defaultDuration;
+  let spots = [], osmSpots = [], favIds = new Set(), selId = null, posting = null;
+  let listMode = 'price', cardSort = pref('tm.cardSort') || 'price', me = null, hlId = null, skipCards = false;
   const mk = new Map();
   let cheapMin = null;
 
   // ---------- 地図 ----------
-  const map = L.map('map', { zoomControl: false }).setView([C.start.lat, C.start.lng], C.start.zoom);
-  if (matchMedia('(min-width: 700px)').matches) L.control.zoom({ position: 'bottomleft' }).addTo(map);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, subdomains: 'abc',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(map);
+  const map = L.map('map', { zoomControl: false, maxZoom: 19, minZoom: 5 }).setView([C.start.lat, C.start.lng], C.start.zoom);
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank">Leaflet</a>');
+  addBaseMap();
+
+  // Googleマップに近い白ベースの地図。WebGLが使えない・読み込めないときは地理院の淡色地図にする。
+  function addBaseMap() {
+    let gl = null, fellBack = false;
+    const fallback = () => {
+      if (fellBack) return; fellBack = true;
+      if (gl) map.removeLayer(gl);
+      L.tileLayer(C.fallbackTiles, { maxZoom: 18, attribution: C.fallbackAttribution }).addTo(map);
+    };
+    const cv = document.createElement('canvas');
+    const webgl = !!(cv.getContext('webgl2') || cv.getContext('webgl'));
+    if (!webgl || !window.maplibregl || !L.maplibreGL) { fallback(); return; }
+    try {
+      gl = L.maplibreGL({ style: C.mapStyle, attribution: C.mapAttribution }).addTo(map);
+      const m = gl.getMaplibreMap();
+      let loaded = false;
+      m.on('load', () => { loaded = true; tuneStyle(m); });
+      m.on('error', e => { if (!loaded) { console.warn('地図スタイルを読み込めませんでした', e && e.error); fallback(); } });
+      setTimeout(() => { if (!loaded) fallback(); }, 12000);
+    } catch (e) { console.warn(e); fallback(); }
+  }
+  // 地名を日本語にし、細かいお店のアイコンを減らして、駐輪場のピンを見やすくする
+  function tuneStyle(m) {
+    for (const l of m.getStyle().layers) {
+      try {
+        if (l.type !== 'symbol') continue;
+        const tf = m.getLayoutProperty(l.id, 'text-field');
+        if (tf && JSON.stringify(tf).includes('name')) m.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ja'], ['get', 'name']]);
+        if (l['source-layer'] === 'poi' && !/transit|station|rail/.test(l.id)) m.setLayoutProperty(l.id, 'visibility', 'none');
+      } catch {}
+    }
+  }
+
   // 近くのピンは1つの丸にまとめ、「何件・最安いくら〜」を出す
   const cluster = L.markerClusterGroup({
-    showCoverageOnHover: false, maxClusterRadius: 50, disableClusteringAtZoom: 16, spiderfyOnMaxZoom: true,
+    showCoverageOnHover: false, maxClusterRadius: 46, disableClusteringAtZoom: 16, spiderfyOnMaxZoom: true,
     iconCreateFunction(c) {
       const ps = c.getAllChildMarkers().map(m => m.options.price).filter(p => p != null);
       const min = ps.length ? Math.min(...ps) : null;
-      return L.divIcon({ className: 'clw', iconSize: [62, 62],
+      return L.divIcon({ className: 'clw', iconSize: [54, 54],
         html: `<div class="cl"><b>${c.getChildCount()}件</b>${min != null ? `<i>${esc(yen(min))}〜</i>` : ''}</div>` });
     },
   });
@@ -39,7 +71,8 @@
     if (m >= 60 && m % 60 === 0) return `${m / 60}時間`;
     return `${m}分`;
   }
-  const durLabel = d => (C.durations.find(x => x.min === d) || { label: fmtMin(d) + '以内' }).label;
+  const durLabel = d => (C.durations.find(x => x.min === d) || { label: fmtMin(d) }).label;
+  const durPhrase = d => { const l = durLabel(d); return l.endsWith('以内') ? `${l}で停めると` : `${l}停めると`; };
   const yen = n => n === 0 ? '無料' : `¥${n.toLocaleString()}`;
   const isFree = p => p.yen === 0 && (p.max === 0 || p.max == null);
 
@@ -47,7 +80,7 @@
   // 1日を超える分は、2日目以降は無料時間なし・1日最大で頭打ちとして計算する。分からないときは null。
   function cost(p, d) {
     if (!p) return null;
-    if (p.yen === 0 && (p.max === 0 || p.max == null) && p.yen != null) return 0;
+    if (p.yen === 0 && (p.max === 0 || p.max == null)) return 0;
     if (p.yen == null || !p.unit) return null;
     if (p.unit >= 1440) return Math.ceil(d / p.unit) * p.yen;
     const cap = c => (p.max != null ? Math.min(c, p.max) : c);
@@ -85,6 +118,10 @@
     return daysAgo(c.last) > C.staleDays ? 'stale' : 'ok';
   }
   const ST_LABEL = { ok: '確認済み', stale: '確認が古い', ng: '違う・閉鎖の報告あり', new: '未確認' };
+  function agoText(s) {
+    const a = daysAgo(s.check?.last);
+    return a == null ? '' : a === 0 ? '今日確認' : `${a}日前に確認`;
+  }
 
   const vehiclesOf = s => VEH.filter(v => s.vehicles && s.vehicles[v.key]);
   const visible = s => !!(s.vehicles && s.vehicles[veh]);
@@ -97,8 +134,12 @@
     return list;
   }
   const find = id => allSpots().find(s => s.id === id);
-  const dist = s => map.distance(map.getCenter(), [s.lat, s.lng]);
+  // 距離は、現在地が分かれば現在地から、分からなければ地図の中心から測る
+  const origin = () => me || map.getCenter();
+  const dist = s => map.distance(origin(), [s.lat, s.lng]);
   const fmtDist = d => d < 1000 ? `${Math.round(d)}m` : `${(d / 1000).toFixed(1)}km`;
+  const walk = d => `徒歩${Math.max(1, Math.round(d / 80))}分`;
+  const away = d => me ? walk(d) : fmtDist(d);
 
   // ---------- 上の「条件」ボタン(車種と停める時間を1つにまとめる) ----------
   function renderBars() {
@@ -115,14 +156,14 @@
     return cs.length ? Math.min(...cs) : null;
   }
   function iconFor(s) {
-    const p = s.vehicles[veh], st = status(s);
-    const cheap = s._c != null && s._c === cheapMin && status(s) !== 'ng';
+    const st = status(s), fav = favIds.has(s.id) ? '<s>★</s>' : '';
     // 料金が分からない場所は小さな点にして、料金の分かるピンを目立たせる(選んだときだけ大きく出す)
-    if (s._c == null && s.id !== selId)
-      return L.divIcon({ className: 'mkw', iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="pt st-${st}">${favIds.has(s.id) ? '<s>★</s>' : ''}</div>` });
-    const cls = ['mk', 'st-' + st, cheap && 'cheap', s.id === selId && 'sel', s._c == null && 'unk'].filter(Boolean).join(' ');
+    if (s._c == null && s.id !== selId && s.id !== hlId)
+      return L.divIcon({ className: 'mkw', iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="pt st-${st}">${fav}</div>` });
+    const cheap = s._c != null && s._c === cheapMin && st !== 'ng';
+    const cls = ['mk', 'st-' + st, cheap && 'cheap', (s.id === selId || s.id === hlId) && 'sel'].filter(Boolean).join(' ');
     return L.divIcon({ className: 'mkw', iconSize: null, iconAnchor: [0, 0],
-      html: `<div class="${cls}">${cheap ? '<u>最安</u>' : ''}${favIds.has(s.id) ? '<s>★</s>' : ''}<b>${esc(s._c == null ? '¥?' : yen(s._c))}</b><i>${p.cap != null ? esc(p.cap) + '台' : '台数?'}</i></div>` });
+      html: `<div class="${cls}">${cheap ? '<u>最安</u>' : ''}${fav}<i></i><b>${esc(s._c == null ? '¥?' : yen(s._c))}</b></div>` });
   }
   function render() {
     favIds = new Set(Store.favorites().map(f => f.id));
@@ -136,84 +177,133 @@
       m._spot = s; mk.set(s.id, m); return m;
     });
     cluster.addLayers(ms);
-    summary();
+    renderCards();
   }
-  // 地図を動かしたら「この範囲で最安」を付け直す
+  // 地図を動かしたら「この範囲で最安」と下のカードを付け直す
   map.on('moveend', () => {
     const list = [...mk.values()].map(m => m._spot);
     const nm = minOf(inView(list));
     if (nm !== cheapMin) { cheapMin = nm; for (const m of mk.values()) m.setIcon(iconFor(m._spot)); }
-    summary();
+    if (skipCards) { skipCards = false; return; } // カードを横にめくって地図が動いたときは、カードを作り直さない
+    renderCards();
   });
-  function summary() {
-    const list = inView([...mk.values()].map(m => m._spot));
-    const vl = VEH.find(v => v.key === veh).short;
-    $('#sumTop').textContent = list.length ? `この範囲 ${list.length}件 ・ ${vl} ・ ${durLabel(dur)}` : `${vl}で停められる場所`;
-    $('#sumMin').textContent = cheapMin != null ? `最安 ${yen(cheapMin)}` : (list.length ? '料金不明' : 'この範囲にはありません');
+  function reIcon(id) { const m = mk.get(id); if (m) { m.setIcon(iconFor(m._spot)); m.setZIndexOffset(id === selId || id === hlId ? 1000 : 0); } }
+
+  // ---------- 下のカード(近くて安い順にすぐ比べられる) ----------
+  function ranked(list, mode) {
+    const items = list.map(s => ({ s, d: dist(s), c: s._c, ng: status(s) === 'ng' }));
+    if (mode === 'price') items.sort((a, b) => (a.ng - b.ng) || ((a.c == null) - (b.c == null)) || (a.c - b.c) || (a.d - b.d));
+    else items.sort((a, b) => a.d - b.d);
+    return items;
   }
-  function reIcon(id) { const m = mk.get(id); if (m) { m.setIcon(iconFor(m._spot)); m.setZIndexOffset(id === selId ? 1000 : 0); } }
+  function renderCards() {
+    if (hlId) { const o = hlId; hlId = null; reIcon(o); }
+    const all = [...mk.values()].map(m => m._spot);
+    let pool = inView(all), where = 'この範囲';
+    // 現在地が分かっていて近く(徒歩15分以内)にあれば、そこに絞る
+    if (me) { const near = pool.filter(s => dist(s) <= 1200); if (near.length) { pool = near; where = '徒歩15分以内'; } }
+    const items = ranked(pool, cardSort).slice(0, 12);
+    const vl = VEH.find(v => v.key === veh).short;
+    $('#cTitle').innerHTML = items.length
+      ? `${esc(where)} ${pool.length}件 <span class="sorts"><button class="${cardSort === 'price' ? 'on' : ''}" data-s="price">安い順</button><button class="${cardSort === 'near' ? 'on' : ''}" data-s="near">近い順</button></span>`
+      : `${esc(vl)}の駐輪場がこの範囲にありません`;
+    $('#cTrack').innerHTML = items.map(({ s, d, c }, i) => {
+      const p = s.vehicles[veh], st = status(s);
+      return `<button class="card${s.id === selId ? ' sel' : ''}" data-id="${esc(s.id)}">
+        <span class="ctop"><b class="cpr${c === 0 ? ' free' : ''}">${c == null ? '¥?' : esc(yen(c))}</b>${cardSort === 'price' && i === 0 && c != null ? '<em>最安</em>' : ''}<span class="cdist">${esc(away(d))}</span></span>
+        <span class="cnm">${favIds.has(s.id) ? '<s>★</s>' : ''}${esc(s.name)}</span>
+        <span class="cmeta"><i class="dot st-${st}"></i>${ST_LABEL[st]} ・ ${p.cap != null ? esc(p.cap) + '台' : '台数?'}</span>
+      </button>`;
+    }).join('') || `<p class="cempty">地図を動かすか、縮小してください</p>`;
+    // 先頭のカードとそのピンを青で結びつけて見せる
+    const first = $('#cTrack .card');
+    if (first) { first.classList.add('sel'); hlId = first.dataset.id; reIcon(hlId); }
+    $('#cTrack').scrollLeft = 0;
+  }
+  $('#cTitle').onclick = e => {
+    const b = e.target.closest('[data-s]'); if (!b) return;
+    cardSort = b.dataset.s; setPref('tm.cardSort', cardSort); renderCards();
+  };
+  // カードを横にめくると、そのカードの駐輪場のピンを青く光らせる(見えていなければ地図を寄せる)
+  let swipeT = null;
+  $('#cTrack').addEventListener('scroll', () => {
+    clearTimeout(swipeT);
+    swipeT = setTimeout(() => {
+      const tr = $('#cTrack'), cards = [...tr.querySelectorAll('.card')];
+      if (!cards.length) return;
+      const x = tr.scrollLeft + 12;
+      const c = cards.reduce((a, b) => Math.abs(b.offsetLeft - x) < Math.abs(a.offsetLeft - x) ? b : a);
+      cards.forEach(k => k.classList.toggle('sel', k === c));
+      const id = c.dataset.id; if (id === hlId) return;
+      const old = hlId; hlId = id; if (old) reIcon(old); reIcon(id);
+      const s = mk.get(id)?._spot;
+      if (s && !map.getBounds().pad(-0.15).contains([s.lat, s.lng])) { skipCards = true; map.panTo([s.lat, s.lng]); }
+    }, 120);
+  }, { passive: true });
+  $('#cTrack').onclick = e => {
+    const b = e.target.closest('.card'); if (!b) return;
+    const s = find(b.dataset.id); if (!s) return;
+    map.setView([s.lat, s.lng], Math.max(map.getZoom(), 16)); openDetail(s.id);
+  };
 
   // ---------- 下から出るシート ----------
-  function openSheet(html) {
+  function openSheet(html, kind) {
     $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; $('#sheet').scrollTop = 0;
+    $('#sheet').dataset.kind = kind || '';
     document.body.classList.add('sheet-open');
   }
   function closeSheet() {
+    if ($('#sheet').hidden) return;
     $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; document.body.classList.remove('sheet-open');
     const old = selId; selId = null; if (old) reIcon(old);
+    renderCards();
   }
   $('#sheetClose').onclick = closeSheet;
+  // 地図をタップしたら下の画面を閉じる(最初の条件選びの画面だけは閉じない)
+  map.on('click', () => { if (!['setup', 'form'].includes($('#sheet').dataset.kind)) closeSheet(); });
 
   function toast(msg) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('on');
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600);
   }
 
-  // ---------- 詳細 ----------
+  // ---------- 詳細(大事なことだけ。細かい情報は「くわしく」の中) ----------
   function openDetail(id) {
     const s = find(id); if (!s) return;
     const old = selId; selId = id; if (old && old !== id) reIcon(old); reIcon(id);
-    const st = status(s), c = s.check, ago = daysAgo(c.last), fav = favIds.has(s.id);
-    const src = s.source === 'osm' ? '<span class="tag osm">OSMより</span>' : s.sample ? '<span class="tag smp">サンプル(架空)</span>' : s.source === 'user' ? '<span class="tag usr">あなたの投稿</span>' : '';
-    const p = s.vehicles[veh], vl = VEH.find(v => v.key === veh).label, my = cost(p, dur);
-    const pbox = p
-      ? `<div class="pbox"><span>${esc(vl)}を${esc(durLabel(dur))}で停めると</span><b>${my == null ? '料金不明' : esc(yen(my))}</b><small>${esc(priceRule(p))}${my != null && my > 0 ? '(時間いっぱい停めた場合の目安)' : ''}</small></div>`
-      : `<div class="pbox none"><span>${esc(vl)}は停められません</span></div>`;
-    const rows = vehiclesOf(s).map(v => {
+    const st = status(s), c = s.check, fav = favIds.has(s.id);
+    const tag = s.source === 'osm' ? '<span class="tag">OSM</span>' : s.sample ? '<span class="tag smp">サンプル(架空)</span>' : s.source === 'user' ? '<span class="tag">あなたの投稿</span>' : '';
+    const p = s.vehicles[veh], vl = VEH.find(v => v.key === veh).short, my = cost(p, dur), d = dist(s);
+    const others = vehiclesOf(s).filter(v => v.key !== veh).map(v => {
       const q = s.vehicles[v.key], cc = cost(q, dur);
-      return `<tr${v.key === veh ? ' class="hl"' : ''}><th>${esc(v.short)}</th><td class="num">${q.cap != null ? esc(q.cap) + '台' : '—'}</td><td class="num"><b>${cc == null ? '?' : esc(yen(cc))}</b></td><td class="rule">${esc(priceRule(q))}</td></tr>`;
+      return `<tr><th>${esc(v.short)}</th><td class="num">${cc == null ? '?' : esc(yen(cc))}</td><td class="num">${q.cap != null ? esc(q.cap) + '台' : '—'}</td><td class="rule">${esc(priceRule(q))}</td></tr>`;
     }).join('');
-    const checkLine = c.last ? `最終確認 ${esc(c.last)}(${ago === 0 ? '今日' : esc(ago) + '日前'})` : 'まだ誰も確認していません';
-    const mine = s.myVote ? `<p class="hint">今日は「${s.myVote === 'ok' ? '正しかった' : '違っていた'}」で確認しました。</p>` : '';
     openSheet(`
-      <div class="dh"><h2>${esc(s.name)}</h2><button class="star${fav ? ' on' : ''}" data-act="fav" aria-pressed="${fav}">${fav ? '★ お気に入り' : '☆ お気に入り'}</button></div>
-      <p class="status st-${st}"><span class="dot"></span>${ST_LABEL[st]} ・ ${checkLine} ${src}</p>
-      ${pbox}
-      <table class="vt"><thead><tr><th>車種</th><th class="num">台数</th><th class="num">${esc(durLabel(dur))}</th><th>料金のきまり</th></tr></thead><tbody>${rows}</tbody></table>
-      ${s.hours ? `<p><span class="k">営業時間</span>${esc(s.hours)}</p>` : ''}
-      ${s.note ? `<p><span class="k">メモ</span>${esc(s.note)}</p>` : ''}
-      ${s.photo ? `<img class="photo" alt="料金看板の写真" src="${esc(s.photo)}">` : ''}
+      <div class="dh"><h2>${esc(s.name)}</h2><button class="staric${fav ? ' on' : ''}" data-act="fav" aria-pressed="${fav}" aria-label="お気に入り">${fav ? '★' : '☆'}</button></div>
+      <p class="status"><i class="dot st-${st}"></i>${ST_LABEL[st]}${agoText(s) ? ' ・ ' + esc(agoText(s)) : ''} ${tag}</p>
+      ${p ? `<div class="dprice"><b class="${my === 0 ? 'free' : ''}">${my == null ? '料金不明' : esc(yen(my))}</b><span>${esc(vl)}を${esc(durPhrase(dur))}</span></div>
+      <p class="dmeta"><span>${p.cap != null ? esc(p.cap) + '台' : '台数不明'}</span><span>${esc(away(d))}${me ? `(${esc(fmtDist(d))})` : ''}</span>${s.hours ? `<span>${esc(s.hours)}</span>` : ''}</p>
+      ${isFree(p) ? '' : `<p class="rule1">${esc(priceRule(p))}</p>`}` : `<p class="dprice none">${esc(vl)}は停められません</p>`}
+      <a class="primary btn wide" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=walking">ここまでの道順</a>
       <div class="verify">
-        <p class="q">この情報は正しかったですか?<small>正しい ${esc(c.ok)}人 ・ 違っていた ${esc(c.ng)}人</small></p>
-        <div class="row">
-          <button class="good" data-act="ok">正しかった</button>
-          <button class="bad" data-act="ng">違っていた・閉鎖</button>
-        </div>
-        ${mine}
-        <div class="ngr" hidden>
-          <p class="hint">何が違っていましたか?(複数可)</p>
-          <div class="reasons">${['閉鎖していた', '料金が違う', '台数が違う', '場所がずれている', 'この車種は停められない'].map(r => `<label><input type="checkbox" value="${r}">${r}</label>`).join('')}</div>
-          <button class="primary" data-act="ngsend">送る</button>
-        </div>
+        <span class="q">情報は正しかった?</span>
+        <button class="good" data-act="ok">正しい</button>
+        <button class="bad" data-act="ng">違う</button>
       </div>
-      <div class="row links">
-        <a class="ghost btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}">ここまでの道順</a>
-        <details class="more"><summary class="ghost btn">その他</summary><div class="menu">
-          ${s.osmUrl ? `<a target="_blank" rel="noopener" href="${esc(s.osmUrl)}">OpenStreetMapで見る</a>` : ''}
-          <button data-act="report">不適切な投稿を通報</button>
-        </div></details>
+      ${s.myVote ? `<p class="hint">今日は「${s.myVote === 'ok' ? '正しい' : '違う'}」で確認しました。</p>` : ''}
+      <div class="ngr" hidden>
+        <p class="hint">何が違っていましたか?(複数可)</p>
+        <div class="reasons">${['閉鎖していた', '料金が違う', '台数が違う', '場所がずれている', 'この車種は停められない'].map(r => `<label><input type="checkbox" value="${r}">${r}</label>`).join('')}</div>
+        <button class="primary" data-act="ngsend">送る</button>
       </div>
-      ${s.source === 'osm' ? '<p class="hint">データ: © OpenStreetMap contributors(ODbL)</p>' : ''}`);
+      <details class="more2"><summary>くわしく</summary>
+        ${others ? `<table class="vt"><caption>ほかの車種(${esc(durLabel(dur))})</caption><tbody>${others}</tbody></table>` : ''}
+        ${s.note ? `<p><span class="k">メモ</span>${esc(s.note)}</p>` : ''}
+        ${s.photo ? `<img class="photo" alt="料金看板の写真" src="${esc(s.photo)}">` : ''}
+        <p class="hint">確認した人: 正しい ${esc(c.ok)}人 ・ 違う ${esc(c.ng)}人${c.last ? ` ・ 最終確認 ${esc(c.last)}` : ''}</p>
+        <p class="minor">${s.osmUrl ? `<a target="_blank" rel="noopener" href="${esc(s.osmUrl)}">OpenStreetMapで見る</a>` : ''}<button class="linkbtn" data-act="report">不適切な投稿を通報</button></p>
+        ${s.source === 'osm' ? '<p class="hint">データ: © OpenStreetMap contributors(ODbL)</p>' : ''}
+      </details>`, 'detail');
 
     const body = $('#sheetBody');
     body.querySelector('[data-act=fav]').onclick = () => {
@@ -238,27 +328,26 @@
     openDetail(id);
   }
 
-  // ---------- 比較リスト(安い順 / 近い順 / お気に入り) ----------
+  // ---------- 一覧(安い順 / 近い順 / お気に入り) ----------
   function openList(mode = listMode) {
     listMode = mode;
     const vl = VEH.find(v => v.key === veh).short;
     let pool, note;
     if (mode === 'fav') {
       pool = Store.favorites().map(f => find(f.id) || Store.decorate(f.snap));
-      note = pool.length ? `${pool.length}件 ・ ${vl}で${durLabel(dur)}の料金` : '';
+      for (const s of pool) s._c = cost(s.vehicles?.[veh], dur);
+      note = pool.length ? `${pool.length}件 ・ ${vl}で${durLabel(dur)}` : '';
     } else {
-      const vis = allSpots().filter(visible);
+      const vis = [...mk.values()].map(m => m._spot);
       pool = inView(vis);
-      note = `表示中の範囲 ${pool.length}件 ・ ${vl}を${durLabel(dur)}で停めた場合`;
-      if (!pool.length) { pool = vis.sort((a, b) => dist(a) - dist(b)).slice(0, 20); note = `表示範囲に無いので、近い${pool.length}件 ・ ${vl}で${durLabel(dur)}`; }
+      note = `表示中の範囲 ${pool.length}件 ・ ${vl}で${durLabel(dur)}`;
+      if (!pool.length) { pool = vis.sort((a, b) => dist(a) - dist(b)).slice(0, 20); note = `近い${pool.length}件 ・ ${vl}で${durLabel(dur)}`; }
     }
-    const items = pool.map(s => ({ s, d: dist(s), c: cost(s.vehicles?.[veh], dur), ng: status(s) === 'ng' }));
-    if (mode === 'price') items.sort((a, b) => (a.ng - b.ng) || ((a.c == null) - (b.c == null)) || (a.c - b.c) || (a.d - b.d));
-    else items.sort((a, b) => a.d - b.d);
+    const items = ranked(pool, mode === 'price' ? 'price' : 'near');
     const tab = (m, t) => `<button class="tab${m === mode ? ' on' : ''}" data-m="${m}" aria-pressed="${m === mode}">${t}</button>`;
     const empty = mode === 'fav'
-      ? '<li class="empty">まだお気に入りはありません。駐輪場の詳細で「☆ お気に入り」を押すと、ここに並びます。</li>'
-      : '<li class="empty">この車種の駐輪場はまだありません。投稿してみませんか?</li>';
+      ? '<li class="empty">まだお気に入りはありません。駐輪場の詳細で☆を押すと、ここに並びます。</li>'
+      : '<li class="empty">この車種の駐輪場はまだありません。＋から投稿できます。</li>';
     openSheet(`
       <div class="tabs">${tab('price', '安い順')}${tab('near', '近い順')}${tab('fav', '★ お気に入り')}</div>
       <p class="hint">${esc(note)}</p>
@@ -268,9 +357,9 @@
           <span class="rk">${mode === 'price' && c != null ? i + 1 : ''}</span>
           <span class="nm">${favIds.has(s.id) ? '<s>★</s>' : ''}${esc(s.name)}</span>
           <b class="pr${c === 0 ? ' free' : ''}">${!p ? '—' : c == null ? '¥?' : esc(yen(c))}</b>
-          <span class="meta"><span class="dot st-${status(s)}"></span>${ST_LABEL[status(s)]} ・ ${fmtDist(d)} ・ ${!p ? esc(vl) + 'は不可' : p.cap != null ? esc(p.cap) + '台' : '台数?'}</span></button></li>`;
+          <span class="meta"><i class="dot st-${status(s)}"></i>${esc(away(d))} ・ ${!p ? esc(vl) + 'は不可' : p.cap != null ? esc(p.cap) + '台' : '台数?'}</span></button></li>`;
       }).join('') || empty}</ol>
-      <p class="legend"><span class="lg ok"></span>確認済み <span class="lg stale"></span>確認が古い <span class="lg new"></span>未確認 <span class="lg cheap"></span>この範囲で最安</p>`);
+      <p class="legend"><i class="dot st-ok"></i>確認済み <i class="dot st-stale"></i>確認が古い <i class="dot st-new"></i>未確認</p>`, 'list');
     const body = $('#sheetBody');
     body.querySelectorAll('.tab').forEach(b => b.onclick = () => openList(b.dataset.m));
     body.querySelectorAll('[data-id]').forEach(b => b.onclick = () => {
@@ -279,24 +368,56 @@
   }
 
   // ---------- 条件(車種と停める時間)を選ぶ画面。初回は自動で開く ----------
+  // 押したらすぐ反映。時間を押したら地図に戻る(決定ボタンは無し)。
   function openCond(first) {
-    let v = veh, i = Math.max(0, C.durations.findIndex(x => x.min === dur));
-    const D = C.durations, last = D.length - 1;
     openSheet(`
       <h2>${first ? '何で、どのくらい停めますか?' : '条件を変える'}</h2>
-      ${first ? '<p class="hint">選んだ時間で、駐輪場ごとの料金を比べて表示します。あとで画面の上からいつでも変えられます。</p>' : ''}
-      <p class="k2">車種</p><div class="seg2" id="suV">${VEH.map(x => `<button class="sg${x.key === v ? ' on' : ''}" data-k="${x.key}" aria-pressed="${x.key === v}">${esc(x.short)}</button>`).join('')}</div>
-      <p class="k2">停める時間 <b class="durout" id="suOut">${esc(D[i].label)}</b></p>
-      <input type="range" class="range" id="suR" min="0" max="${last}" step="1" value="${i}" aria-label="停める時間" aria-valuetext="${esc(D[i].label)}">
-      <div class="ticks"><span>${esc(D[0].label.replace('以内', ''))}</span><span>${esc(D[last].label.replace('以内', ''))}</span></div>
-      <button class="primary wide" id="suGo">この条件で見る</button>
-      ${first ? '<p class="legend"><span class="lg ok"></span>確認済み <span class="lg stale"></span>確認が古い <span class="lg new"></span>未確認 <span class="lg cheap"></span>この範囲で最安 <span class="pt st-new lgpt"></span>料金不明</p>' : ''}`);
+      <p class="hint">${first ? '時間を選ぶと、近くの駐輪場をその時間の料金で比べて表示します。' : '時間を選ぶと地図に戻ります。'}</p>
+      <p class="k2">車種</p><div class="seg2" id="suV">${VEH.map(x => `<button class="sg${x.key === veh ? ' on' : ''}" data-k="${x.key}" aria-pressed="${x.key === veh}">${esc(x.short)}</button>`).join('')}</div>
+      <p class="k2">停める時間</p><div class="durs" id="suD">${C.durations.map(x => `<button class="du${x.min === dur && !first ? ' on' : ''}" data-d="${x.min}" aria-pressed="${x.min === dur}">${esc(x.label)}</button>`).join('')}</div>`, first ? 'setup' : 'cond');
     $('#suV').onclick = e => {
-      const b = e.target.closest('.sg'); if (!b) return; v = b.dataset.k;
+      const b = e.target.closest('.sg'); if (!b) return;
+      setVeh(b.dataset.k); renderBars(); render();
       $('#suV').querySelectorAll('.sg').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
     };
-    $('#suR').oninput = e => { i = Number(e.target.value); $('#suOut').textContent = D[i].label; e.target.setAttribute('aria-valuetext', D[i].label); };
-    $('#suGo').onclick = () => { setVeh(v); setDur(D[i].min); setPref('tm.seen', '1'); renderBars(); render(); closeSheet(); };
+    $('#suD').onclick = e => {
+      const b = e.target.closest('.du'); if (!b) return;
+      setDur(Number(b.dataset.d)); setPref('tm.seen', '1'); renderBars(); render();
+      $('#sheet').dataset.kind = ''; closeSheet();
+      if (first) locate(true);
+    };
+  }
+
+  // 下の画面は、下に引っぱっても閉じられる
+  (() => {
+    const sh = $('#sheet'); let y0 = null;
+    sh.addEventListener('touchstart', e => { y0 = sh.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+    sh.addEventListener('touchmove', e => {
+      if (y0 == null) return;
+      const dy = e.touches[0].clientY - y0;
+      if (dy > 0) sh.style.transform = `translateY(${dy}px)`;
+    }, { passive: true });
+    sh.addEventListener('touchend', e => {
+      if (y0 == null) return;
+      const dy = e.changedTouches[0].clientY - y0; y0 = null; sh.style.transform = '';
+      if (dy > 90 && !['setup', 'form'].includes(sh.dataset.kind)) closeSheet();
+    });
+  })();
+
+  // ---------- 現在地 ----------
+  let meDot = null, meRing = null;
+  function locate(fly) {
+    if (!navigator.geolocation) { if (fly) toast('この端末では現在地を使えません'); return; }
+    navigator.geolocation.getCurrentPosition(p => {
+      me = L.latLng(p.coords.latitude, p.coords.longitude);
+      const acc = Math.min(p.coords.accuracy || 50, 300);
+      if (!meDot) {
+        meRing = L.circle(me, { radius: acc, stroke: false, fillColor: '#1a73e8', fillOpacity: .12, interactive: false }).addTo(map);
+        meDot = L.circleMarker(me, { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1, interactive: false }).addTo(map);
+      } else { meDot.setLatLng(me); meRing.setLatLng(me).setRadius(acc); }
+      if (fly) map.setView(me, 16); else renderCards();
+    }, () => { if (fly) toast('現在地を取得できませんでした。地図の中心からの距離で表示します'); },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   }
 
   // ---------- 投稿 ----------
@@ -307,7 +428,7 @@
 
   const UNITS = [[30, '30分'], [60, '1時間'], [120, '2時間'], [360, '6時間'], [720, '12時間'], [1440, '1日(1回)']];
   function openForm() {
-    openSheet($('#tplForm').innerHTML);
+    openSheet($('#tplForm').innerHTML, 'form');
     $('#formPos').textContent = `${posting.lat.toFixed(5)}, ${posting.lng.toFixed(5)}`;
     $('#vehRows').innerHTML = VEH.map(v => `
       <div class="vr" data-k="${v.key}">
@@ -361,13 +482,8 @@
   // ---------- ボタン ----------
   $('#btnCond').onclick = () => openCond(false);
   $('#btnAdd').onclick = startPost;
-  $('#btnCompare').onclick = () => openList('price');
-  $('#btnLocate').onclick = () => {
-    if (!navigator.geolocation) { toast('この端末では現在地を使えません'); return; }
-    navigator.geolocation.getCurrentPosition(
-      p => map.setView([p.coords.latitude, p.coords.longitude], 16),
-      () => toast('現在地を取得できませんでした'), { enableHighAccuracy: true, timeout: 8000 });
-  };
+  $('#btnList').onclick = () => openList(cardSort === 'near' ? 'near' : 'price');
+  $('#btnLocate').onclick = () => locate(true);
 
   // ---------- OSMの自動読み込み ----------
   // ボタンを置かず、ある程度拡大したら表示範囲の分を自動で読み込む。一度読んだ範囲は読み直さない。
@@ -384,7 +500,7 @@
         osmDone.push(area);
         const ids = new Set(osmSpots.map(s => s.id));
         const add = got.filter(s => !ids.has(s.id));
-        if (add.length) { osmSpots.push(...add); render(); }
+        if (add.length) { osmSpots.push(...add); render(); if (selId) reIcon(selId); }
       } catch { if (!osmFailed) { osmFailed = true; toast('OpenStreetMapのデータを読み込めませんでした'); } }
       finally { osmBusy = false; }
     }, 700);
@@ -392,7 +508,12 @@
 
   async function reload() { spots = await Store.listSpots(); render(); }
   renderBars();
-  reload().then(() => { if (!pref('tm.seen')) openCond(true); map.fire('moveend'); });
+  reload().then(async () => {
+    if (!pref('tm.seen')) { openCond(true); return; }
+    // 前に現在地を許可していれば、開いたときに現在地へ移動する
+    try { const p = await navigator.permissions?.query({ name: 'geolocation' }); if (p && p.state === 'granted') locate(true); } catch {}
+    map.fire('moveend');
+  });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

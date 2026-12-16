@@ -11,18 +11,25 @@ window.APP_CONFIG = {
     { key: 'car',        label: '車',              short: '車' },
   ],
 
-  // 「停める時間」の選択肢(分)。「〜以内」の上限いっぱい停めた場合の料金で比べる。
+  // 「停める時間」の選択肢(分)。その時間いっぱい停めた場合の料金で比べる。表記は30分だけ「以内」(本人の希望)。
   durations: [
     { min: 30, label: '30分以内' },
-    { min: 60, label: '1時間以内' },
-    { min: 120, label: '2時間以内' },
-    { min: 180, label: '3時間以内' },
-    { min: 360, label: '6時間以内' },
-    { min: 720, label: '12時間以内' },
-    { min: 1440, label: '1日以内' },
-    { min: 2880, label: '2日以内' },
+    { min: 60, label: '1時間' },
+    { min: 120, label: '2時間' },
+    { min: 180, label: '3時間' },
+    { min: 360, label: '6時間' },
+    { min: 720, label: '12時間' },
+    { min: 1440, label: '1日' },
+    { min: 2880, label: '2日' },
   ],
   defaultDuration: 180,
+
+  // 地図の見た目。Googleマップに近い白ベースのベクター地図(OpenFreeMap、無料・キー不要)。
+  // 端末が対応していないときは国土地理院の淡色地図に切り替える。
+  mapStyle: 'https://tiles.openfreemap.org/styles/liberty',
+  mapAttribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
+  fallbackTiles: 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',
+  fallbackAttribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
 
   // 地図の初期位置(大阪市中心)
   start: { lat: 34.6850, lng: 135.5030, zoom: 13 },
