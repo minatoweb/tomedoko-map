@@ -38,11 +38,22 @@
       m.on('error', e => { if (!ready) console.warn('ベクター地図を読み込めませんでした', e && e.error); });
     } catch (e) { console.warn(e); }
   }
-  // 地名を日本語にし、細かいお店のアイコンを減らして、駐輪場のピンを見やすくする
+  // 地名を日本語にし、細かいお店のアイコンや道路番号を減らし、道路の色をGoogleマップ風に落ち着かせる
+  const ROAD = [ // [レイヤー名に含まれる語, 道路の色, ふちの色]
+    [/motorway/, '#f9d26b', '#e3ad45'],
+    [/trunk_primary/, '#fdebb0', '#ecc66e'],
+    [/secondary_tertiary|_link|street|minor|service/, '#ffffff', '#dadce0'],
+  ];
   function tuneStyle(m) {
     for (const l of m.getStyle().layers) {
       try {
+        if (l.type === 'line' && /^(road|bridge|tunnel)_/.test(l.id) && !/rail|path|pedestrian/.test(l.id)) {
+          const r = ROAD.find(([re]) => re.test(l.id));
+          if (r) m.setPaintProperty(l.id, 'line-color', /casing/.test(l.id) ? r[2] : r[1]);
+          continue;
+        }
         if (l.type !== 'symbol') continue;
+        if (/shield/.test(l.id)) { m.setLayoutProperty(l.id, 'visibility', 'none'); continue; }
         const tf = m.getLayoutProperty(l.id, 'text-field');
         if (tf && JSON.stringify(tf).includes('name')) m.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ja'], ['get', 'name']]);
         if (l['source-layer'] === 'poi' && !/transit|station|rail/.test(l.id)) m.setLayoutProperty(l.id, 'visibility', 'none');
