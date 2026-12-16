@@ -29,7 +29,8 @@
     const webgl = !!(cv.getContext('webgl2') || cv.getContext('webgl'));
     if (!webgl || !window.maplibregl || !L.maplibreGL) return;
     try {
-      const gl = L.maplibreGL({ style: C.mapStyle, attribution: C.mapAttribution }).addTo(map);
+      // 日本語の文字は端末のフォントで描く(文字データのダウンロードを省いて速くする)
+      const gl = L.maplibreGL({ style: C.mapStyle, attribution: C.mapAttribution, localIdeographFontFamily: '"Hiragino Sans", "Noto Sans JP", sans-serif' }).addTo(map);
       const m = gl.getMaplibreMap();
       let ready = false;
       m.on('load', () => tuneStyle(m));
