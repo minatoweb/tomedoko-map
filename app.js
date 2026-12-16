@@ -278,6 +278,7 @@
   // ---------- 詳細(大事なことだけ。細かい情報は「くわしく」の中) ----------
   function openDetail(id) {
     const s = find(id); if (!s) return;
+    if (hlId && hlId !== id) { const o = hlId; hlId = null; reIcon(o); } // カードで光らせていたピンは消す
     const old = selId; selId = id; if (old && old !== id) reIcon(old); reIcon(id);
     const st = status(s), c = s.check, fav = favIds.has(s.id);
     const tag = s.source === 'osm' ? '<span class="tag">OSM</span>' : s.sample ? '<span class="tag smp">サンプル(架空)</span>' : s.source === 'user' ? '<span class="tag">あなたの投稿</span>' : '';
