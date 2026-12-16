@@ -21,25 +21,21 @@
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank">Leaflet</a>');
   addBaseMap();
 
-  // Googleマップに近い白ベースの地図。WebGLが使えない・読み込めないときは地理院の淡色地図にする。
+  // Googleマップに近い白ベースの地図(ベクター地図)。描き終わるまでの数秒は、軽い地理院の淡色地図を上に重ねて見せておく。
+  // ベクター地図が使えない・読み込めない端末では、地理院の淡色地図のまま使う。
   function addBaseMap() {
-    let gl = null, fellBack = false;
-    const fallback = () => {
-      if (fellBack) return; fellBack = true;
-      if (gl) map.removeLayer(gl);
-      L.tileLayer(C.fallbackTiles, { maxZoom: 18, attribution: C.fallbackAttribution }).addTo(map);
-    };
+    const pale = L.tileLayer(C.fallbackTiles, { maxZoom: 18, maxNativeZoom: 18, zIndex: 10, attribution: C.fallbackAttribution }).addTo(map);
     const cv = document.createElement('canvas');
     const webgl = !!(cv.getContext('webgl2') || cv.getContext('webgl'));
-    if (!webgl || !window.maplibregl || !L.maplibreGL) { fallback(); return; }
+    if (!webgl || !window.maplibregl || !L.maplibreGL) return;
     try {
-      gl = L.maplibreGL({ style: C.mapStyle, attribution: C.mapAttribution }).addTo(map);
+      const gl = L.maplibreGL({ style: C.mapStyle, attribution: C.mapAttribution }).addTo(map);
       const m = gl.getMaplibreMap();
-      let loaded = false;
-      m.on('load', () => { loaded = true; tuneStyle(m); });
-      m.on('error', e => { if (!loaded) { console.warn('地図スタイルを読み込めませんでした', e && e.error); fallback(); } });
-      setTimeout(() => { if (!loaded) fallback(); }, 12000);
-    } catch (e) { console.warn(e); fallback(); }
+      let ready = false;
+      m.on('load', () => tuneStyle(m));
+      m.once('idle', () => { ready = true; map.removeLayer(pale); });
+      m.on('error', e => { if (!ready) console.warn('ベクター地図を読み込めませんでした', e && e.error); });
+    } catch (e) { console.warn(e); }
   }
   // 地名を日本語にし、細かいお店のアイコンを減らして、駐輪場のピンを見やすくする
   function tuneStyle(m) {
